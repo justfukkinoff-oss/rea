@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">REA</string>
+    <string name="app_tagline">Reverse Engineer Anything</string>
+    <string name="chat_subtitle">On-device analysis with your own model key</string>
+    <string name="new_chat">New chat</string>
+    <string name="settings">Settings</string>
+    <string name="retry">Retry</string>
+    <string name="send">Send message</string>
+    <string name="stop">Stop</string>
+    <string name="attach_file">Add a file</string>
+    <string name="back">Back</string>
+
+    <string name="empty_title">Understand any app or file.</string>
+    <string name="empty_body">Add an APK, binary, archive, or other file. Ask a question in plain words. REA inspects it on your phone and shows the evidence.</string>
+    <string name="suggest_add_file">Add a file</string>
+    <string name="suggest_what_can">What can REA do?</string>
+    <string name="suggest_inspect_apk">Inspect an APK</string>
+
+    <string name="files_label">FILES</string>
+    <string name="add_file_chip">+ Add file</string>
+    <string name="input_hint">Ask about your files…</string>
+
+    <string name="starting_engine">Starting REA…</string>
+    <string name="first_launch_detail">The first launch unpacks the REA engine. This can take a minute. Later launches are faster.</string>
+    <string name="engine_ready">Ready · REA %1$s</string>
+    <string name="engine_offline">REA engine is not running</string>
+    <string name="engine_thinking">Thinking…</string>
+    <string name="engine_working">Working…</string>
+
+    <string name="setup_title">Connect a model</string>
+    <string name="setup_subtitle">Bring your own key</string>
+    <string name="setup_intro">REA runs on this phone. Files you add stay on this device. Your API key goes only to the provider you choose below.</string>
+    <string name="provider_label">PROVIDER</string>
+    <string name="provider_openrouter">OpenRouter</string>
+    <string name="provider_openai">OpenAI</string>
+    <string name="provider_deepseek">DeepSeek</string>
+    <string name="provider_groq">Groq</string>
+    <string name="provider_xai">xAI</string>
+    <string name="provider_ollama">Ollama (local)</string>
+    <string name="provider_custom">Custom</string>
+    <string name="base_url_label">Base URL</string>
+    <string name="base_url_helper">OpenAI-compatible API root. It usually ends in /v1.</string>
+    <string name="model_label">Model ID</string>
+    <string name="model_helper">Use the exact model name from your provider. For OpenRouter, an example is anthropic/claude-sonnet-4.</string>
+    <string name="api_key_label">API key</string>
+    <string name="api_key_helper">Saved only in this app. Leave empty for a local server without a key.</string>
+    <string name="save_and_start">Save and start</string>
+    <string name="licenses">Open source licenses</string>
+    <string name="setup_footer">REA for Android · arm64 test build · unofficial open-source client</string>
+    <string name="setup_error_url">Enter a valid Base URL that starts with http:// or https://.</string>
+    <string name="setup_error_model">Enter a model ID.</string>
+    <string name="base_url_helper_ollama">Use the LAN address of the computer that runs Ollama. Example: http://192.168.1.20:11434/v1</string>
+    <string name="unpacking_title">Preparing REA…</string>
+    <string name="unpacking_files">Unpacking engine files… %1$d</string>
+    <string name="starting_detail">Loading the on-device analysis tools.</string>
+    <string name="engine_ready_plain">Ready · on-device engine</string>
+    <string name="stopping">Stopping…</string>
+    <string name="settings_title">Settings</string>
+    <string name="wait_for_answer">Wait for the current answer to finish, or tap Stop.</string>
+    <string name="licenses_load_failed">Could not load the license file from this build.</string>
+    <string name="could_not_unpack">Could not unpack the REA engine. %1$s</string>
+    <string name="prompt_what_can">What can you do? List the main tasks you can help me with and how to add a file.</string>
+    <string name="prompt_inspect_workspace">Inspect the files in my workspace and tell me what each one is.</string>
+    <string name="prompt_inspect_workspace_empty">Add an APK file first.</string>
+
+    <string name="new_chat_confirm_title">Start a new chat?</string>
+    <string name="new_chat_confirm_body">This clears the conversation. Files in your workspace stay on the phone.</string>
+    <string name="start_new_chat">Start new chat</string>
+    <string name="cancel">Cancel</string>
+    <string name="close">Close</string>
+    <string name="remove">Remove</string>
+    <string name="ask_about_file">Ask about this</string>
+    <string name="remove_file_title">Remove file?</string>
+    <string name="remove_file_body">Remove %1$s from the app workspace? The original file is not touched.</string>
+    <string name="ask_about_file_prompt">Explain what `%1$s` is and show what you can learn from it.</string>
+    <string name="copy_path">Copy path</string>
+    <string name="path_copied">Path copied</string>
+    <string name="no_file_manager">No file picker is available on this phone.</string>
+    <string name="copy_failed">Could not add the file: %1$s</string>
+    <string name="file_added">Added %1$s</string>
+    <string name="files_added">Added %1$d files</string>
+    <string name="engine_error_title">REA could not start</string>
+    <string name="engine_error_body">This build only supports 64-bit ARM phones (arm64-v8a). Details are shown below.</string>
+    <string name="engine_stopped">The REA engine stopped. Tap Retry to start it again.</string>
+    <string name="turn_cancelled">Stopped.</string>
+    <string name="copy_message_hint">You can long-press assistant text to select and copy it.</string>
+    <string name="licenses_title">Open source licenses</string>
+    <string name="workspace_label">Workspace</string>
+    <string name="size_label">Size: %1$s</string>
+</resources>

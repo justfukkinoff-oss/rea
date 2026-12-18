@@ -83,3 +83,12 @@ website/.i18n-*/
 .impeccable/
 PRODUCT.md
 DESIGN.md
+
+# Android app build outputs and generated runtime
+/android/.gradle/
+/android/local.properties
+/android/build-runtime/
+/android/app/build/
+/android/app/src/main/assets/rea-runtime.zip
+/android/app/src/main/assets/licenses.txt
+/android/app/src/main/jniLibs/

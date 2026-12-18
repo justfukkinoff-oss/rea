@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.REA" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/rea_accent</item>
+        <item name="colorOnPrimary">@color/rea_button_text</item>
+        <item name="colorPrimaryContainer">@color/rea_accent_soft</item>
+        <item name="colorOnPrimaryContainer">#D8E9FF</item>
+        <item name="colorSecondary">@color/rea_amber</item>
+        <item name="colorOnSecondary">#261A00</item>
+        <item name="colorSecondaryContainer">@color/rea_chip_selected</item>
+        <item name="colorOnSecondaryContainer">@color/rea_chip_selected_text</item>
+        <item name="colorTertiary">@color/rea_accent</item>
+        <item name="colorSurface">@color/rea_surface</item>
+        <item name="colorOnSurface">@color/rea_text</item>
+        <item name="colorSurfaceVariant">@color/rea_surface_high</item>
+        <item name="colorOnSurfaceVariant">@color/rea_text_muted</item>
+        <item name="colorSurfaceContainerLowest">@color/rea_bg</item>
+        <item name="colorSurfaceContainerLow">#0E1525</item>
+        <item name="colorSurfaceContainer">@color/rea_surface</item>
+        <item name="colorSurfaceContainerHigh">@color/rea_surface_high</item>
+        <item name="colorSurfaceContainerHighest">#1C2A42</item>
+        <item name="colorOutline">#3A4B68</item>
+        <item name="colorOutlineVariant">@color/rea_border</item>
+        <item name="colorError">@color/rea_error_strong</item>
+        <item name="colorOnError">#2A0505</item>
+        <item name="android:colorBackground">@color/rea_bg</item>
+        <item name="android:windowBackground">@color/rea_bg</item>
+        <item name="android:statusBarColor">@color/rea_bg</item>
+        <item name="android:navigationBarColor">@color/rea_bg</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:textColorPrimary">@color/rea_text</item>
+        <item name="android:textColorSecondary">@color/rea_text_muted</item>
+        <item name="android:textColorHint">@color/rea_text_muted</item>
+        <item name="android:colorAccent">@color/rea_accent</item>
+        <item name="android:fontFamily">sans-serif</item>
+    </style>
+
+    <style name="ReaSectionLabel">
+        <item name="android:textColor">@color/rea_text_muted</item>
+        <item name="android:textSize">11sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:letterSpacing">0.12</item>
+    </style>
+
+    <style name="ReaInput" parent="Widget.Material3.TextInputLayout.OutlinedBox">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">12dp</item>
+        <item name="boxCornerRadiusTopStart">14dp</item>
+        <item name="boxCornerRadiusTopEnd">14dp</item>
+        <item name="boxCornerRadiusBottomStart">14dp</item>
+        <item name="boxCornerRadiusBottomEnd">14dp</item>
+        <item name="boxBackgroundColor">@color/rea_surface</item>
+        <item name="hintTextColor">@color/rea_accent</item>
+    </style>
+</resources>

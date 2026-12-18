@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="rea_bg">#0A0F1C</color>
+    <color name="rea_surface">#111827</color>
+    <color name="rea_surface_high">#172237</color>
+    <color name="rea_border">#263651</color>
+    <color name="rea_text">#E8EEF9</color>
+    <color name="rea_text_muted">#93A4BF</color>
+    <color name="rea_accent">#5AA9FF</color>
+    <color name="rea_accent_strong">#2F7FE8</color>
+    <color name="rea_accent_soft">#153963</color>
+    <color name="rea_amber">#F6C453</color>
+    <color name="rea_success">#4ADE80</color>
+    <color name="rea_error">#FCA5A5</color>
+    <color name="rea_error_strong">#F87171</color>
+    <color name="rea_error_bg">#2A1418</color>
+    <color name="rea_error_border">#64303A</color>
+    <color name="rea_user_bubble">#1D4ED8</color>
+    <color name="rea_button_text">#061224</color>
+    <color name="rea_code_bg">#0C1525</color>
+    <color name="rea_code_border">#22334F</color>
+    <color name="rea_chip_selected">#1C4B8A</color>
+    <color name="rea_chip_selected_text">#EAF3FF</color>
+    <color name="rea_white">#FFFFFF</color>
+</resources>

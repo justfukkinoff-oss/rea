@@ -1,0 +1,109 @@
+name: Android arm64 APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "android/**"
+      - ".github/workflows/android-apk.yml"
+      - "src/**"
+      - "scripts/**"
+      - "package.json"
+      - "package-lock.json"
+      - "tsconfig*.json"
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  HUSKY: "0"
+
+jobs:
+  build:
+    name: Build arm64 debug APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24.24.0"
+          package-manager-cache: false
+      - name: Install Node dependencies
+        run: npm ci
+      - name: Build REA runtime
+        run: npm run build:direct
+      - name: Configure Android build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          jdk="${JAVA_HOME_21_X64:-${JAVA_HOME_17_X64:-${JAVA_HOME:-}}}"
+          if [ -z "$jdk" ] || [ ! -x "$jdk/bin/java" ]; then
+            echo "No usable JDK found on this runner." >&2
+            exit 1
+          fi
+          export JAVA_HOME="$jdk"
+          export PATH="$jdk/bin:$PATH"
+          echo "JAVA_HOME=$jdk" >> "$GITHUB_ENV"
+          echo "$jdk/bin" >> "$GITHUB_PATH"
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ ! -d "$sdk" ]; then
+            sdk=/usr/local/lib/android/sdk
+          fi
+          test -d "$sdk"
+          export ANDROID_HOME="$sdk"
+          export ANDROID_SDK_ROOT="$sdk"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+          export PATH="$sdk/cmdline-tools/latest/bin:$sdk/cmdline-tools/bin:$sdk/tools/bin:$PATH"
+          if command -v sdkmanager >/dev/null 2>&1; then
+            yes | sdkmanager --licenses >/dev/null 2>&1 || true
+            sdkmanager "platforms;android-35" "build-tools;35.0.0" >/dev/null
+          fi
+          java -version
+      - name: Install patchelf, zstd, and zip
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends patchelf zstd zip
+      - name: Prepare Android runtime
+        run: node android/scripts/prepare-runtime.mjs
+      - name: Verify agent bridge with mock model
+        run: node android/scripts/verify-bridge.mjs
+      - name: Build debug APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 --retry-all-errors -o "$RUNNER_TEMP/gradle-8.9-bin.zip" https://services.gradle.org/distributions/gradle-8.9-bin.zip
+          echo "d725d707bfabd4dfdc958c624003b3c80accc03f7037b5122c4b1d0ef15cecab  $RUNNER_TEMP/gradle-8.9-bin.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/gradle-8.9-bin.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/gradle-8.9/bin/gradle" -p android :app:assembleDebug --no-daemon --console=plain --stacktrace
+      - name: Package arm64 test APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=android/app/build/outputs/apk/debug/app-debug.apk
+          test -f "$apk"
+          unzip -Z1 "$apk" | awk '/^lib\// && $0 !~ /^lib\/arm64-v8a\// { bad=1 } END { exit bad }'
+          unzip -Z1 "$apk" | grep -qx 'lib/arm64-v8a/libnode.so'
+          unzip -Z1 "$apk" | grep -qx 'assets/rea-runtime.zip'
+          out="$RUNNER_TEMP/rea-android-arm64-debug.apk"
+          cp "$apk" "$out"
+          digest="$(sha256sum "$out" | awk '{print $1}')"
+          echo "$digest  rea-android-arm64-debug.apk" > "$RUNNER_TEMP/rea-android-arm64-debug.apk.sha256"
+          {
+            echo "### REA Android arm64 debug APK"
+            echo ""
+            echo "- Artifact: \`rea-android-arm64-debug\`"
+            echo "- SHA-256: \`$digest\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          ls -lh "$out"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rea-android-arm64-debug
+          path: |
+            ${{ runner.temp }}/rea-android-arm64-debug.apk
+            ${{ runner.temp }}/rea-android-arm64-debug.apk.sha256
+          if-no-files-found: error
+          retention-days: 30
