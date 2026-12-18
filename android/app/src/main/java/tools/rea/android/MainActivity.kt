@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Typeface
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -462,14 +463,20 @@ class MainActivity : AppCompatActivity() {
         engine?.stop()
         engine = null
         val nativeDir = File(applicationInfo.nativeLibraryDir)
-        val nodeBinary = File(nativeDir, "libnode.so")
+        val prootBinary = File(nativeDir, "libproot.so")
+        val prootLoader = File(nativeDir, "libproot-loader.so")
+        val resolvConf = File(filesDir, "resolv.conf")
+        writeResolvConf(resolvConf)
         showLoading(getString(R.string.starting_engine), getString(R.string.starting_detail))
         val newEngine = ReaEngine(
-            nodeBinary = nodeBinary,
+            prootBinary = prootBinary,
+            prootLoader = prootLoader,
+            rootfsDir = File(runtimeInstaller.runtimeDir, "rootfs"),
             runtimeDir = runtimeInstaller.runtimeDir,
             workspaceDir = workspace.directory,
             cacheDir = cacheDir,
             filesDir = filesDir,
+            resolvConf = resolvConf,
             listener = object : ReaEngine.Listener {
                 override fun onEvent(event: JSONObject) {
                     mainHandler.post {
@@ -486,6 +493,30 @@ class MainActivity : AppCompatActivity() {
         )
         engine = newEngine
         newEngine.start()
+    }
+
+    private fun writeResolvConf(target: File) {
+        val servers = mutableListOf<String>()
+        try {
+            val connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            val active = connectivity?.activeNetwork
+            val properties = if (active != null) connectivity.getLinkProperties(active) else null
+            properties?.dnsServers?.forEach { address ->
+                val host = address.hostAddress?.trim().orEmpty()
+                if (host.isNotEmpty()) servers.add(host)
+            }
+        } catch (_: Exception) {
+        }
+        if (servers.isEmpty()) {
+            servers.add("8.8.8.8")
+            servers.add("1.1.1.1")
+        }
+        val content = servers.distinct().take(4).joinToString("\n") { "nameserver $it" } + "\n"
+        try {
+            target.parentFile?.mkdirs()
+            target.writeText(content)
+        } catch (_: Exception) {
+        }
     }
 
     private fun retryEngine() {

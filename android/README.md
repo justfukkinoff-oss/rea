@@ -1,15 +1,25 @@
 # REA for Android
 
-Native Android app for REA. It runs a bundled REA engine on the phone and lets you use it with your own OpenAI-compatible model key. No terminal, no web app, and no Play Store requirements.
+Native Android app for REA. It runs a bundled REA engine and a Linux analysis workspace on the phone. Use it with your own OpenAI-compatible model key. No terminal, no web app, and no Play Store requirements.
 
 ## What is in the APK
 
 - Native Kotlin UI with classic Android views and Material components. It does not use a WebView.
-- Bundled ARM64 Node.js 24.24.0 from pinned Termux packages, plus the built REA JavaScript runtime and production dependencies in `assets/rea-runtime.zip`.
-- A long-lived Node bridge (`bridge/bridge.mjs`) that talks to the REA MCP server and to your model provider.
+- Termux `proot` arm64 in `jniLibs`, with the PRoot loader staged as a native library so guest programs can run without root.
+- A Debian 12 (bookworm) arm64 Linux workspace in `assets/rea-runtime.zip`. It includes:
+  - OpenJDK 17 full JDK with `jdk.compiler`.
+  - JADX headless MCP 0.8.0 and Apktool 3.0.3.
+  - Node.js 24.24.0 for Linux arm64.
+  - TShark 4.0.17, `capinfos`, `prlimit`, YARA 4.2.3, `sigrok-cli` 0.7.2.
+  - `procps`, `binutils`, `file`, `zip`, `unzip`, and CA certificates.
+- The built REA JavaScript runtime, production dependencies, and the Node bridge in `assets/rea-runtime.zip`.
 - Your files copied into the app workspace, your provider settings, and the chat screen.
 
-The build only targets `arm64-v8a`. It is a debug-signed test APK and is not a Play Store release.
+The app starts the bridge and REA MCP server inside PRoot with Linux Node. REA sees Linux paths and real analysis tools. Your app data folder is bound into the workspace at the same absolute path, so file paths stay valid on both sides.
+
+## Android policy workaround
+
+The app sets `targetSdk = 28` so Android keeps the legacy app-data execution policy. This lets PRoot run binaries stored in app data without root. The build is not Play Store compliant by design. It is a debug-signed test APK for `arm64-v8a` only.
 
 ## Build with GitHub Actions
 
@@ -19,70 +29,55 @@ The build only targets `arm64-v8a`. It is a debug-signed test APK and is not a P
 4. Wait for the run to finish.
 5. Download the `rea-android-arm64-debug` artifact. It contains `rea-android-arm64-debug.apk` and its SHA-256 file.
 
-Pushing changes under `android/`, `src/`, `scripts/`, `package.json`, `package-lock.json`, or the workflow file to any branch also starts a build.
-
-The workflow does these steps:
-
-1. Installs dependencies and runs `npm run build:direct`.
-2. Installs `patchelf`, `zstd`, Android platform 35, and build-tools 35.0.0.
-3. Runs `node android/scripts/prepare-runtime.mjs`.
-   - Downloads the pinned Termux packages from `runtime.lock.json` and checks their SHA-256 values.
-   - Renames shared libraries for Android's `lib*.so` rule, patches ELF `NEEDED` and `SONAME` entries, sets `$ORIGIN` RPATH, and checks 16 KB load alignment.
-   - Prunes x64-only optional native add-ons.
-   - Packs the runtime into `android/app/src/main/assets/rea-runtime.zip` and generates `licenses.txt`.
-4. Runs `node android/scripts/verify-bridge.mjs` against the real REA MCP server and a mock OpenAI-compatible server.
-5. Builds with Gradle 8.9 and `:app:assembleDebug`.
-6. Checks that the APK only has `lib/arm64-v8a/` native libraries, contains `libnode.so` and the runtime asset, then uploads the APK.
+The workflow builds the REA runtime, downloads pinned Debian and Termux packages, builds the workspace rootfs, runs the bridge check and workspace tool checks, and builds the APK.
 
 ## Build locally
 
-Requirements: Linux, Node.js 24, JDK 17 or newer, Android SDK platform 35 with build-tools 35.0.0, `patchelf`, and `zstd`.
+Requirements: Linux, Node.js 24, npm, JDK 17 or 21, Android SDK platform 35 and build-tools 35.0.0, Gradle 8.9, `patchelf`, `zstd`, `zip`, `tar`, `dpkg-deb`, and `apt-get`.
 
 ```bash
 npm ci
 npm run build:direct
 node android/scripts/prepare-runtime.mjs
-node android/scripts/verify-bridge.mjs
-gradle -p android :app:assembleDebug --no-daemon
+gradle -p android :app:assembleDebug
 ```
 
-The APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`.
+Generated files:
 
-`prepare-runtime.mjs` uses `patchelf` from `PATH`. Set `PATCHELF=/path/to/patchelf` to use another copy. Generated files are ignored by Git.
+- `android/app/src/main/assets/rea-runtime.zip`: REA runtime plus Linux workspace rootfs.
+- `android/app/src/main/jniLibs/arm64-v8a/`: PRoot binary, loader, and libraries.
+- `android/app/build/outputs/apk/debug/app-debug.apk`.
 
-## Install and set up
+Pinned versions and SHA-256 values are in `android/runtime.lock.json` and `android/workspace.lock.json`.
 
-1. Copy the APK to an arm64 Android phone (Android 8.0 or newer).
-2. Allow installing apps from the file manager or browser you use, then open the APK.
-3. On first launch, the app unpacks the engine and shows the setup screen.
-4. Pick a provider, or use **Custom** for any OpenAI-compatible endpoint:
-   - OpenRouter, OpenAI, DeepSeek, Groq, xAI: enter your API key. Check the model ID and pick one that supports tool calling.
-   - Ollama: change the Base URL to the LAN address of the computer that runs Ollama, for example `http://192.168.1.20:11434/v1`. The phone and computer must be on the same network.
-5. Tap **Save and start**.
+## Install and use
 
-The API key is stored only in the app's private settings. The app has backup disabled. File analysis runs on the phone and files stay in the app workspace. Only model requests go to the provider you configure.
+1. Install the APK on a 64-bit ARM Android phone (Android 8 or newer).
+2. Open the app and enter your model provider, Base URL, model ID, and API key.
+3. Wait for the first launch to unpack the runtime and Linux workspace. It needs about 2 GB of free space and can take a few minutes.
+4. Add an APK, PCAP, firmware image, signal capture, or other file.
+5. Ask a question. The model chooses REA tools such as JADX decompilation, Apktool resource decoding, packet analysis, YARA scans, or signal decoding.
 
-## Use
+## Workspace limits
 
-- Tap the paperclip, the **Add a file** suggestion, or **+ Add file** to add an APK, binary, archive, image, document, or other file. Files are copied into the private workspace.
-- Type a question and tap send. The engine shows each tool step and its result, then streams the answer.
-- Tap a file chip to fill the composer with a question about that file. Tap its close icon to remove it from the workspace.
-- Use the **Settings** icon to change provider, model, or key. Use the new chat icon to clear the conversation. Workspace files stay.
-- Tap stop to cancel a running turn.
-- Tap **Open source licenses** on the setup or settings screen to read bundled license texts.
+- JADX and Apktool Java analysis run inside the Linux workspace on the phone. Large APKs can be slow and need free RAM.
+- The Linux workspace runs without root. It cannot mount filesystems or use raw network capture devices. PCAP files in the workspace can still be analyzed.
+- Firmware region inspection needs Binwalk 3.1.x and extraction needs Unblob 26.6.x. Those versions are not in Debian bookworm and are not bundled. Firmware signature and string tools still work, and tools report a missing prerequisite when needed.
+- Ghidra, Hopper, IDA, JEB, Kuna, Frida, desktop browsers, and desktop build computers are not bundled.
+- First launch writes the Linux workspace symlinks and file modes from `rootfs-symlinks.tsv`. A failed or cancelled unpack starts over on the next launch.
 
-## Tool scope and limits
+## Files
 
-- The bridge starts REA with the `hot-cold` tool catalog profile and the tool families `artifact,managed,android,flutter,apktool,firmware,uefi,pcap,application,session,direct,enhanced`.
-- The engine starts with a small hot tool set (`close_binary`, `binary_session`, `open_binary`, `get_evidence_bundle`, `discover_tools`, and occasionally `inspect_artifact`). The model calls `discover_tools` to load others from the 182-tool inventory in this scope.
-- Tools that need desktop software, a JDK, ADB, Frida, a browser, Electron, a desktop build computer, or desktop screen capture are not available on the phone. The bridge also blocks desktop capture, process scenario, analysis settings, and desktop computer tools.
-- The build is `arm64-v8a` only. It will not install on x86 or 32-bit ARM phones.
-- The APK is debug signed for testing. Do not treat it as a production release.
-- Reviewed tool results are shown in the chat, but very large results are shortened before they reach the model. Ask a narrower question if a result is cut off.
-- Android may stop background work when the app leaves the foreground. Keep the app open during long analysis.
+- `android/app`: native Android app and resources.
+- `android/bridge`: Node bridge between the UI, REA MCP server, and model API.
+- `android/scripts/prepare-runtime.mjs`: builds the PRoot libraries and runtime asset zip.
+- `android/scripts/prepare-workspace.mjs`: builds the Debian arm64 workspace rootfs.
+- `android/scripts/verify-bridge.mjs`: mock model check for the bridge.
+- `android/runtime.lock.json`: pinned Termux PRoot packages and SHA-256 values.
+- `android/workspace.lock.json`: pinned Debian base layer, packages, Node, JADX, and Apktool.
+- `android/app/src/main/java/tools/rea/android/ReaEngine.kt`: starts PRoot and exchanges events with the bridge.
+- `android/app/src/main/java/tools/rea/android/RuntimeInstaller.kt`: unpacks the runtime, restores workspace links, and sets modes.
 
-## Debugging a build
+## Legal
 
-- If the engine does not start, the error screen shows the message and the last engine log lines. Tap **Retry** after fixing the cause.
-- `node android/scripts/verify-bridge.mjs` checks the bridge, MCP startup, hot/cold tool discovery, a real `inspect_artifact` call, and streaming without a phone.
-- Engine errors from the bridge use plain-language messages. Provider HTTP errors, missing keys, and model names are mapped to actions you can take.
+REA is MIT licensed. Bundled third-party licenses and Debian copyright notices are collected into `assets/licenses.txt` and shown in the app.

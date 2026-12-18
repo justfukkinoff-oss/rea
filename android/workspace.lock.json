@@ -1,0 +1,48 @@
+{
+  "schema": 1,
+  "distro": "debian",
+  "suite": "bookworm",
+  "architecture": "arm64",
+  "mirror": "http://deb.debian.org/debian",
+  "components": ["main"],
+  "base": {
+    "registry": "https://registry-1.docker.io",
+    "authUrl": "https://auth.docker.io/token",
+    "service": "registry.docker.io",
+    "repository": "library/debian",
+    "reference": "bookworm-slim",
+    "manifestDigest": "sha256:2c7d65beae867ab7d97e2dac88cd42dc17224fe1bc8e763c350bc2ce34962a1f",
+    "layerDigest": "sha256:7f1aa0b5c351d0542b2066749ed47608e5873bcdd1fd14f4df6f0a05cac02f8e",
+    "layerSize": 28144305
+  },
+  "packages": [
+    "openjdk-17-jdk-headless",
+    "libstdc++6",
+    "procps",
+    "util-linux",
+    "binutils",
+    "file",
+    "zip",
+    "unzip",
+    "tshark",
+    "yara",
+    "sigrok-cli"
+  ],
+  "node": {
+    "version": "24.24.0",
+    "url": "https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-arm64.tar.xz",
+    "sha256": "1d72b6c0f94bed300f455af7a57c373b1b899cf6768c51176b336a200db5de31"
+  },
+  "apktool": {
+    "version": "3.0.3",
+    "name": "apktool_3.0.3.jar",
+    "url": "https://github.com/iBotPeaches/Apktool/releases/download/v3.0.3/apktool_3.0.3.jar",
+    "sha256": "dbf930b076c6b9be08d57c449cacefc3bdd6b71ebd59b3066fc0e1f5b14f9423"
+  },
+  "jadx": {
+    "version": "0.8.0",
+    "name": "jadx-headless-mcp-0.8.0-all.jar",
+    "url": "https://github.com/1013503897/jadx-headless-mcp/releases/download/v0.8.0/jadx-headless-mcp-0.8.0-all.jar",
+    "sha256": "4b9a01c23845c123c217840182d2b5f2c26a7ca20dec3d08810b310fc80a2372"
+  }
+}

@@ -11,11 +11,14 @@ import java.util.ArrayDeque
 import java.util.concurrent.TimeUnit
 
 class ReaEngine(
-    private val nodeBinary: File,
+    private val prootBinary: File,
+    private val prootLoader: File,
+    private val rootfsDir: File,
     private val runtimeDir: File,
     private val workspaceDir: File,
     private val cacheDir: File,
     private val filesDir: File,
+    private val resolvConf: File,
     private val listener: Listener,
 ) {
     enum class State {
@@ -91,35 +94,80 @@ class ReaEngine(
     private fun runProcess() {
         var fatalMessage: String? = null
         try {
-            if (!nodeBinary.isFile) {
-                throw IOException("The Node runtime library is missing from this build.")
+            if (!prootBinary.isFile || !prootLoader.isFile) {
+                throw IOException("The Linux runtime launcher is missing from this build.")
+            }
+            if (!File(rootfsDir, "opt/rea/node/bin/node").isFile ||
+                !File(rootfsDir, "usr/lib/jvm/java-17-openjdk-arm64/bin/java").isFile ||
+                !File(rootfsDir, "usr/local/bin/apktool").isFile
+            ) {
+                throw IOException("The Linux workspace is missing. Reinstall the app.")
             }
             val bridge = File(runtimeDir, "bridge/bridge.mjs")
             if (!bridge.isFile) {
                 throw IOException("The REA bridge is missing. Reinstall the app.")
             }
-            val nativeDir = nodeBinary.parentFile?.absolutePath ?: filesDir.absolutePath
-            val builder = ProcessBuilder(
-                nodeBinary.absolutePath,
-                bridge.absolutePath,
-                "--runtime-dir",
-                runtimeDir.absolutePath,
-                "--workspace-dir",
-                workspaceDir.absolutePath,
+            val nativeDir = prootBinary.parentFile?.absolutePath ?: filesDir.absolutePath
+            val appDataDir = filesDir.parentFile?.absoluteFile ?: filesDir.absoluteFile
+            File(rootfsDir, appDataDir.path.trimStart('/')).mkdirs()
+            if (!resolvConf.isFile) {
+                resolvConf.parentFile?.mkdirs()
+                resolvConf.writeText("nameserver 8.8.8.8\nnameserver 1.1.1.1\n")
+            }
+            val prootTmpDir = File(cacheDir, "proot").apply { mkdirs() }
+            val workspace = workspaceDir.apply { mkdirs() }
+            val guestEnv = listOf(
+                "HOME=/root",
+                "LANG=C.UTF-8",
+                "LC_ALL=C.UTF-8",
+                "TMPDIR=/tmp",
+                "PATH=/opt/rea/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+                "JAVA_HOME=/usr/lib/jvm/java-17-openjdk-arm64",
+                "REA_JADX_MCP_JAR=/opt/rea/android/jadx-headless-mcp-0.8.0-all.jar",
+                "REA_APKTOOL_COMMAND=/usr/local/bin/apktool",
+                "REA_SIGROK_COMMAND=/usr/bin/sigrok-cli",
+                "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt",
+                "NODE_OPTIONS=--max-old-space-size=768",
+                "NODE_NO_WARNINGS=1",
+                "DO_NOT_TRACK=1",
+                "TURBO_TELEMETRY_DISABLED=1",
             )
+            val command = mutableListOf(
+                prootBinary.absolutePath,
+                "--kill-on-exit",
+                "--link2symlink",
+                "--change-id=0:0",
+                "-L",
+                "--rootfs=${rootfsDir.absolutePath}",
+                "--cwd=${workspace.absolutePath}",
+                "--bind=/dev",
+                "--bind=/proc",
+                "--bind=/sys",
+                "--bind=${appDataDir.absolutePath}:${appDataDir.absolutePath}",
+                "--bind=${resolvConf.absolutePath}:/etc/resolv.conf",
+                "/usr/bin/env",
+                "-i",
+            )
+            command.addAll(guestEnv)
+            command.addAll(
+                listOf(
+                    "/opt/rea/node/bin/node",
+                    bridge.absolutePath,
+                    "--runtime-dir",
+                    runtimeDir.absolutePath,
+                    "--workspace-dir",
+                    workspace.absolutePath,
+                ),
+            )
+            val builder = ProcessBuilder(command)
             builder.directory(runtimeDir)
             val environment = builder.environment()
             environment["PATH"] = "/system/bin:/vendor/bin:$nativeDir"
             environment["LD_LIBRARY_PATH"] = nativeDir
+            environment["PROOT_LOADER"] = prootLoader.absolutePath
+            environment["PROOT_TMP_DIR"] = prootTmpDir.absolutePath
             environment["HOME"] = filesDir.absolutePath
-            environment["TMPDIR"] = cacheDir.absolutePath
-            environment["SSL_CERT_FILE"] = File(runtimeDir, "certs/cert.pem").absolutePath
-            environment["NODE_OPTIONS"] = "--max-old-space-size=768"
-            environment["NODE_NO_WARNINGS"] = "1"
-            environment["REA_ANDROID"] = "1"
-            environment["LANG"] = "C.UTF-8"
-            environment["TURBO_TELEMETRY_DISABLED"] = "1"
-            environment["DO_NOT_TRACK"] = "1"
+            environment["TMPDIR"] = prootTmpDir.absolutePath
 
             val started = builder.start()
             process = started

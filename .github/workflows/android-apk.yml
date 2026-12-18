@@ -65,10 +65,161 @@ jobs:
             sdkmanager "platforms;android-35" "build-tools;35.0.0" >/dev/null
           fi
           java -version
-      - name: Install patchelf, zstd, and zip
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends patchelf zstd zip
+      - name: Install patchelf, zstd, zip, and qemu-user-static
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends patchelf zstd zip qemu-user-static
       - name: Prepare Android runtime
         run: node android/scripts/prepare-runtime.mjs
+      - name: Verify Linux workspace tools and REA clients
+        shell: bash
+        run: |
+          set -euo pipefail
+          verify="$RUNNER_TEMP/verify-runtime"
+          rootfs="$verify/rootfs"
+          cleanup() {
+            for node in null zero random urandom tty; do
+              sudo umount -l "$rootfs/dev/$node" 2>/dev/null || true
+            done
+            rm -rf "$verify"
+          }
+          trap cleanup EXIT
+          rm -rf "$verify"
+          mkdir -p "$verify"
+          unzip -q android/app/src/main/assets/rea-runtime.zip -d "$verify"
+          python3 - "$rootfs" "$verify/rootfs-symlinks.tsv" <<'PY'
+          import os, sys
+          root, manifest = sys.argv[1], sys.argv[2]
+          count = 0
+          with open(manifest, encoding="utf-8") as handle:
+              for line in handle:
+                  line = line.rstrip("\n")
+                  if not line:
+                      continue
+                  relative, target = line.split("\t")
+                  os.symlink(target, os.path.join(root, relative))
+                  count += 1
+          assert count > 0, "workspace link manifest is empty"
+          PY
+          python3 - "$rootfs" <<'PY'
+          import os, sys
+          root = sys.argv[1]
+          for directory, child_dirs, names in os.walk(root):
+              for name in child_dirs + names:
+                  path = os.path.join(directory, name)
+                  if os.path.islink(path):
+                      target = os.readlink(path)
+                      if target.startswith("/"):
+                          os.unlink(path)
+                          os.symlink(root + target, path)
+          PY
+          mkdir -p "$rootfs/dev"
+          for node in null zero random urandom tty; do
+            sudo touch "$rootfs/dev/$node"
+            sudo mount --bind "/dev/$node" "$rootfs/dev/$node"
+          done
+          qemu="$(command -v qemu-aarch64-static)"
+          java_bin="$rootfs/usr/lib/jvm/java-17-openjdk-arm64/bin/java"
+          "$qemu" -L "$rootfs" "$java_bin" -version
+          "$qemu" -L "$rootfs" "$java_bin" --list-modules | grep -q "jdk.compiler"
+          "$qemu" -L "$rootfs" "$rootfs/usr/lib/jvm/java-17-openjdk-arm64/bin/javac" -version
+          "$qemu" -L "$rootfs" "$rootfs/opt/rea/node/bin/node" --version | grep -qx 'v24.24.0'
+          "$qemu" -L "$rootfs" "$java_bin" -Xmx1024m -Djava.awt.headless=true -jar "$rootfs/opt/rea/android/apktool_3.0.3.jar" --version | grep -qx '3.0.3'
+          "$qemu" -L "$rootfs" "$rootfs/usr/bin/tshark" --version | head -n 1
+          "$qemu" -L "$rootfs" "$rootfs/usr/bin/capinfos" --version | head -n 1
+          "$qemu" -L "$rootfs" "$rootfs/usr/bin/ps" --version
+          "$qemu" -L "$rootfs" "$rootfs/usr/bin/prlimit" --version
+          "$qemu" -L "$rootfs" "$rootfs/usr/bin/yara" --version
+          "$qemu" -L "$rootfs" "$rootfs/usr/bin/sigrok-cli" --version
+          wrappers="$verify/wrappers"
+          mkdir -p "$wrappers"
+          cat > "$wrappers/apktool" <<EOF
+          #!/bin/sh
+          exec "$qemu" -L "$rootfs" "$java_bin" -Xmx1024m -Djava.awt.headless=true -jar "$rootfs/opt/rea/android/apktool_3.0.3.jar" "\$@"
+          EOF
+          cat > "$wrappers/tshark" <<EOF
+          #!/bin/sh
+          exec "$qemu" -L "$rootfs" "$rootfs/usr/bin/tshark" "\$@"
+          EOF
+          cat > "$wrappers/capinfos" <<EOF
+          #!/bin/sh
+          exec "$qemu" -L "$rootfs" "$rootfs/usr/bin/capinfos" "\$@"
+          EOF
+          chmod +x "$wrappers/apktool" "$wrappers/tshark" "$wrappers/capinfos"
+          python3 - "$verify/verify.pcap" <<'PY'
+          import struct, sys
+          def checksum(data):
+              if len(data) % 2:
+                  data += b"\x00"
+              total = sum(struct.unpack("!%dH" % (len(data) // 2), data))
+              while total >> 16:
+                  total = (total & 0xffff) + (total >> 16)
+              return (~total) & 0xffff
+          payload = b"rea-verify"
+          udp = struct.pack("!HHHH", 5353, 5353, 8 + len(payload), 0) + payload
+          source = bytes([10, 0, 0, 1])
+          destination = bytes([10, 0, 0, 2])
+          header = struct.pack("!BBHHHBBH4s4s", 0x45, 0, 20 + len(udp), 1, 0, 64, 17, 0, source, destination)
+          header = header[:10] + struct.pack("!H", checksum(header)) + header[12:]
+          frame = bytes.fromhex("ffffffffffff0011223344550800") + header + udp
+          with open(sys.argv[1], "wb") as handle:
+              handle.write(struct.pack("<IHHIIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1))
+              handle.write(struct.pack("<IIII", 1, 0, len(frame), len(frame)))
+              handle.write(frame)
+          PY
+          cd android/build-runtime/runtime
+          REA_APKTOOL_COMMAND="$wrappers/apktool" node scripts/rea.mjs inspect-apktool-client > "$verify/apktool-client.txt"
+          grep -q 'apktool_version: 3.0.3' "$verify/apktool-client.txt"
+          REA_TSHARK_COMMAND="$wrappers/tshark" REA_CAPINFOS_COMMAND="$wrappers/capinfos" REA_TSHARK_PRLIMIT_COMMAND=/usr/bin/prlimit node scripts/rea.mjs inspect-pcap-client > "$verify/pcap-client.txt"
+          grep -q 'tshark_identity_status: verified' "$verify/pcap-client.txt"
+          REA_TSHARK_COMMAND="$wrappers/tshark" REA_CAPINFOS_COMMAND="$wrappers/capinfos" REA_TSHARK_PRLIMIT_COMMAND=/usr/bin/prlimit node scripts/rea.mjs inspect-pcap-capture "$verify/verify.pcap" > "$verify/pcap-capture.txt"
+          grep -q 'tshark_identity_status: verified' "$verify/pcap-capture.txt"
+          grep -q 'capinfos_identity_status: verified' "$verify/pcap-capture.txt"
+          tiny="$verify/tiny"
+          mkdir -p "$tiny/src/com/example/tiny" "$tiny/classes"
+          cat > "$tiny/AndroidManifest.xml" <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.example.tiny">
+            <application android:label="Tiny">
+              <activity android:name=".MainActivity" android:exported="true">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN" />
+                  <category android:name="android.intent.category.LAUNCHER" />
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          EOF
+          cat > "$tiny/src/com/example/tiny/MainActivity.java" <<'EOF'
+          package com.example.tiny;
+          public class MainActivity extends android.app.Activity {
+            @Override protected void onCreate(android.os.Bundle state) {
+              super.onCreate(state);
+              android.widget.TextView view = new android.widget.TextView(this);
+              view.setText(tinySecret());
+              setContentView(view);
+            }
+            private String tinySecret() {
+              return "REA_TINY_SECRET_OK";
+            }
+          }
+          EOF
+          bt="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
+          androidjar="$ANDROID_HOME/platforms/android-35/android.jar"
+          javac -source 8 -target 8 -classpath "$androidjar" -d "$tiny/classes" "$tiny/src/com/example/tiny/MainActivity.java" >/dev/null 2>&1
+          "$bt/aapt2" link -o "$tiny/base.apk" --manifest "$tiny/AndroidManifest.xml" -I "$androidjar"
+          "$bt/d8" --lib "$androidjar" --output "$tiny" "$tiny"/classes/com/example/tiny/*.class
+          cp "$tiny/base.apk" "$tiny/unsigned.apk"
+          (cd "$tiny" && zip -q -j unsigned.apk classes.dex)
+          mkdir -p "$verify/guest-java/bin"
+          cat > "$verify/guest-java/bin/java" <<EOF
+          #!/bin/sh
+          exec "$qemu" -L "$rootfs" "$java_bin" "\$@"
+          EOF
+          chmod +x "$verify/guest-java/bin/java"
+          REA_APKTOOL_COMMAND="$wrappers/apktool" node scripts/rea.mjs decode-android-resources "$tiny/unsigned.apk" > "$verify/apktool-decode.txt"
+          grep -q 'com.example.tiny' "$verify/apktool-decode.txt"
+          grep -q 'MainActivity' "$verify/apktool-decode.txt"
+          JAVA_HOME="$verify/guest-java" REA_JADX_MCP_JAR="$rootfs/opt/rea/android/jadx-headless-mcp-0.8.0-all.jar" node scripts/rea.mjs inspect-android-method "$tiny/unsigned.apk" com.example.tiny.MainActivity tinySecret > "$verify/jadx-method.txt"
+          grep -q 'REA_TINY_SECRET_OK' "$verify/jadx-method.txt"
       - name: Verify agent bridge with mock model
         run: node android/scripts/verify-bridge.mjs
       - name: Build debug APK
@@ -86,8 +237,16 @@ jobs:
           apk=android/app/build/outputs/apk/debug/app-debug.apk
           test -f "$apk"
           unzip -Z1 "$apk" | awk '/^lib\// && $0 !~ /^lib\/arm64-v8a\// { bad=1 } END { exit bad }'
-          unzip -Z1 "$apk" | grep -qx 'lib/arm64-v8a/libnode.so'
+          unzip -Z1 "$apk" | grep -qx 'lib/arm64-v8a/libproot.so'
+          unzip -Z1 "$apk" | grep -qx 'lib/arm64-v8a/libproot-loader.so'
           unzip -Z1 "$apk" | grep -qx 'assets/rea-runtime.zip'
+          unzip -p "$apk" assets/rea-runtime.zip > "$RUNNER_TEMP/rea-runtime.zip"
+          unzip -Z1 "$RUNNER_TEMP/rea-runtime.zip" | grep -qx 'rootfs/opt/rea/node/bin/node'
+          unzip -Z1 "$RUNNER_TEMP/rea-runtime.zip" | grep -qx 'rootfs/usr/lib/jvm/java-17-openjdk-arm64/bin/java'
+          unzip -Z1 "$RUNNER_TEMP/rea-runtime.zip" | grep -qx 'rootfs/usr/local/bin/apktool'
+          unzip -Z1 "$RUNNER_TEMP/rea-runtime.zip" | grep -qx 'rootfs-symlinks.tsv'
+          unzip -Z1 "$RUNNER_TEMP/rea-runtime.zip" | grep -qx 'bridge/android/ReaJadxBridge.java'
+          test -s "$RUNNER_TEMP/rea-runtime.zip"
           out="$RUNNER_TEMP/rea-android-arm64-debug.apk"
           cp "$apk" "$out"
           digest="$(sha256sum "$out" | awk '{print $1}')"

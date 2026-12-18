@@ -7,6 +7,7 @@ import {
   copyFileSync,
   cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   readdirSync,
@@ -16,6 +17,13 @@ import {
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  infoPath as workspaceInfoPath,
+  licensesPath as rootfsLicensesPath,
+  prepareWorkspace,
+  rootfsDirectory,
+  symlinksPath as rootfsSymlinksPath,
+} from "./prepare-workspace.mjs";
 
 const scriptDirectory = dirname(fileURLToPath(import.meta.url));
 const androidDirectory = resolve(scriptDirectory, "..");
@@ -36,6 +44,9 @@ const jniDirectory = join(
 );
 const lock = JSON.parse(
   readFileSync(join(androidDirectory, "runtime.lock.json"), "utf8"),
+);
+const workspaceLock = JSON.parse(
+  readFileSync(join(androidDirectory, "workspace.lock.json"), "utf8"),
 );
 const patchelf = process.env.PATCHELF || "patchelf";
 const systemLibraries = new Set([
@@ -138,8 +149,7 @@ const downloadPackages = async () => {
       throw new Error(`No data archive in ${pkg.name}`);
     const archivePath = join(pkgRoot, dataMember);
     writeFileSync(archivePath, readArMember(deb, dataMember));
-    const flag = dataMember.endsWith(".zst") ? "--zstd" : "-xf";
-    if (flag === "--zstd")
+    if (dataMember.endsWith(".zst"))
       run("tar", ["--zstd", "-xf", dataMember], { cwd: pkgRoot });
     else run("tar", ["-xf", dataMember], { cwd: pkgRoot });
     rmSync(archivePath, { force: true });
@@ -198,12 +208,20 @@ const installElf = (source, destination, renames, soname) => {
   run(patchelf, args, { capture: true });
 };
 
-const stageNodeRuntime = () => {
-  const nodeBinary = join(termuxPrefix(lock.nodePackage), "bin", "node");
-  if (!existsSync(nodeBinary))
-    throw new Error(`Node binary missing from ${lock.nodePackage}`);
+const stageProotRuntime = () => {
+  const prootBinary = join(termuxPrefix(lock.prootPackage), "bin", "proot");
+  const loaderSource = join(
+    termuxPrefix(lock.prootPackage),
+    "libexec",
+    "proot",
+    "loader",
+  );
+  if (!existsSync(prootBinary))
+    throw new Error(`PRoot binary missing from ${lock.prootPackage}`);
+  if (!existsSync(loaderSource))
+    throw new Error(`PRoot loader missing from ${lock.prootPackage}`);
   const libraries = new Map();
-  const queue = [nodeBinary];
+  const queue = [prootBinary];
   while (queue.length > 0) {
     const file = queue.shift();
     for (const needed of printNeeded(file)) {
@@ -211,7 +229,7 @@ const stageNodeRuntime = () => {
       const candidate = findLibrary(needed);
       if (candidate === undefined)
         throw new Error(
-          `Missing runtime library: ${needed} (needed by ${file})`,
+          `Missing PRoot runtime library: ${needed} (needed by ${file})`,
         );
       libraries.set(needed, candidate);
       queue.push(candidate);
@@ -222,11 +240,14 @@ const stageNodeRuntime = () => {
   );
   rmSync(jniDirectory, { recursive: true, force: true });
   mkdirSync(jniDirectory, { recursive: true });
-  installElf(nodeBinary, join(jniDirectory, "libnode.so"), renames);
+  installElf(prootBinary, join(jniDirectory, "libproot.so"), renames);
   for (const [name, source] of libraries) {
     const targetName = renames.get(name);
     installElf(source, join(jniDirectory, targetName), renames, targetName);
   }
+  const loaderTarget = join(jniDirectory, "libproot-loader.so");
+  copyFileSync(loaderSource, loaderTarget);
+  chmodSync(loaderTarget, 0o755);
   const allowed = new Set([...renames.values(), ...systemLibraries]);
   for (const file of readdirSync(jniDirectory).sort()) {
     if (!file.endsWith(".so")) continue;
@@ -234,13 +255,15 @@ const stageNodeRuntime = () => {
     const alignments = loadAlignments(readFileSync(fullPath));
     if (alignments.length === 0 || Math.min(...alignments) < 16_384)
       throw new Error(`${file} is not aligned for 16 KB Android pages`);
+    if (file === "libproot-loader.so") continue;
     for (const needed of printNeeded(fullPath))
       if (!allowed.has(needed))
         throw new Error(`${file} still needs unpackaged library ${needed}`);
   }
   log(
-    `Staged Node ${lock.nodeVersion} runtime libraries: ${[
-      "libnode.so",
+    `Staged PRoot runtime libraries: ${[
+      "libproot.so",
+      "libproot-loader.so",
       ...renames.values(),
     ]
       .sort()
@@ -297,7 +320,22 @@ const stageProdDependencies = () => {
   }
 };
 
-const stageJavaScriptRuntime = () => {
+const assertRootfsPackagedWithoutSymlinks = () => {
+  const walk = (directory) => {
+    for (const name of readdirSync(directory)) {
+      const fullPath = join(directory, name);
+      const stat = lstatSync(fullPath);
+      if (stat.isSymbolicLink())
+        throw new Error(
+          `Workspace rootfs still contains a symlink: ${fullPath}`,
+        );
+      if (stat.isDirectory()) walk(fullPath);
+    }
+  };
+  walk(rootfsDirectory);
+};
+
+const stageJavaScriptRuntime = (workspaceInfo) => {
   const required = [
     "dist/mcp/main.js",
     "dist/cli-runtime/cli.js",
@@ -309,6 +347,7 @@ const stageJavaScriptRuntime = () => {
       throw new Error(
         `Missing ${relativePath}. Run "npm run build:direct" before preparing the Android runtime.`,
       );
+  assertRootfsPackagedWithoutSymlinks();
   rmSync(runtimeStage, { recursive: true, force: true });
   mkdirSync(runtimeStage, { recursive: true });
   cpSync(join(root, "dist"), join(runtimeStage, "dist"), { recursive: true });
@@ -330,6 +369,15 @@ const stageJavaScriptRuntime = () => {
   cpSync(join(androidDirectory, "bridge"), join(runtimeStage, "bridge"), {
     recursive: true,
   });
+  mkdirSync(join(runtimeStage, "bridge", "android"), { recursive: true });
+  copyFileSync(
+    join(root, "bridge", "android", "ReaJadxBridge.java"),
+    join(runtimeStage, "bridge", "android", "ReaJadxBridge.java"),
+  );
+  copyFileSync(
+    join(root, "scripts", "rea-android-workspace-guardian.mjs"),
+    join(runtimeStage, "scripts", "rea-android-workspace-guardian.mjs"),
+  );
   cpSync(
     join(prodDirectory, "node_modules"),
     join(runtimeStage, "node_modules"),
@@ -340,6 +388,8 @@ const stageJavaScriptRuntime = () => {
     join(termuxPrefix("ca-certificates"), "etc", "tls", "cert.pem"),
     join(runtimeStage, "certs", "cert.pem"),
   );
+  cpSync(rootfsDirectory, join(runtimeStage, "rootfs"), { recursive: true });
+  copyFileSync(rootfsSymlinksPath, join(runtimeStage, "rootfs-symlinks.tsv"));
   const rootPackage = JSON.parse(
     readFileSync(join(root, "package.json"), "utf8"),
   );
@@ -347,11 +397,11 @@ const stageJavaScriptRuntime = () => {
     join(runtimeStage, "runtime.json"),
     `${JSON.stringify(
       {
-        schema: 1,
+        schema: 2,
         androidAbi: lock.androidAbi,
         reaVersion: rootPackage.version,
-        nodeVersion: lock.nodeVersion,
-        nodePackage: lock.nodePackage,
+        prootVersion: lock.prootVersion,
+        workspace: workspaceInfo,
       },
       null,
       2,
@@ -360,16 +410,17 @@ const stageJavaScriptRuntime = () => {
   mkdirSync(assetsDirectory, { recursive: true });
   const zipPath = join(assetsDirectory, "rea-runtime.zip");
   rmSync(zipPath, { force: true });
+  log("Packing runtime asset with Linux workspace rootfs");
   run("zip", ["-q", "-r", "-X", "-9", zipPath, "."], { cwd: runtimeStage });
   const size = statSync(zipPath).size;
-  log(`Packed JS runtime asset: ${(size / 1_048_576).toFixed(1)} MiB`);
+  log(`Packed Android runtime asset: ${(size / 1_048_576).toFixed(1)} MiB`);
 };
 
 const writeLicenses = () => {
   const sections = [
     "REA: Reverse Engineer Anything\nMIT License\n\n",
     readFileSync(join(root, "LICENSE"), "utf8"),
-    "\n\nNode.js runtime and Termux libraries\n",
+    "\n\nTermux PRoot runtime libraries\n",
     "Bundled from Termux packages built for Android arm64.\n",
   ];
   for (const pkg of lock.packages) {
@@ -394,6 +445,19 @@ const writeLicenses = () => {
       }
     }
   }
+  sections.push(
+    `\n\nDebian ${workspaceLock.suite} ${workspaceLock.architecture} Linux workspace\n`,
+    "Bundled Debian packages: ",
+    workspaceLock.packages.join(", "),
+    ". Copyright notices follow.\n",
+  );
+  if (existsSync(rootfsLicensesPath))
+    sections.push(readFileSync(rootfsLicensesPath, "utf8"));
+  sections.push(
+    `\n\n--- Node.js ${workspaceLock.node.version} ---\n\nNode.js is licensed under the MIT License. https://github.com/nodejs/node/blob/main/LICENSE\n`,
+    `\n\n--- Apktool ${workspaceLock.apktool.version} ---\n\nApktool is licensed under the Apache License 2.0. https://www.apache.org/licenses/LICENSE-2.0\n`,
+    `\n\n--- jadx-headless-mcp ${workspaceLock.jadx.version} and JADX ---\n\njadx-headless-mcp follows its upstream repository license. JADX is licensed under the Apache License 2.0. https://www.apache.org/licenses/LICENSE-2.0\n`,
+  );
   mkdirSync(assetsDirectory, { recursive: true });
   writeFileSync(join(assetsDirectory, "licenses.txt"), sections.join(""));
 };
@@ -404,9 +468,11 @@ const main = async () => {
   run(patchelf, ["--version"], { capture: true });
   mkdirSync(buildDirectory, { recursive: true });
   await downloadPackages();
-  stageNodeRuntime();
+  stageProotRuntime();
   stageProdDependencies();
-  stageJavaScriptRuntime();
+  const workspace = await prepareWorkspace();
+  const workspaceInfo = JSON.parse(readFileSync(workspaceInfoPath, "utf8"));
+  stageJavaScriptRuntime(workspaceInfo);
   writeLicenses();
   log("Android runtime is ready.");
 };

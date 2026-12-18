@@ -22,7 +22,7 @@
     <string name="input_hint">Ask about your files…</string>
 
     <string name="starting_engine">Starting REA…</string>
-    <string name="first_launch_detail">The first launch unpacks the REA engine. This can take a minute. Later launches are faster.</string>
+    <string name="first_launch_detail">The first launch unpacks the Linux analysis tools. This can take a few minutes and needs about 2 GB free. Later launches are faster.</string>
     <string name="engine_ready">Ready · REA %1$s</string>
     <string name="engine_offline">REA engine is not running</string>
     <string name="engine_thinking">Thinking…</string>

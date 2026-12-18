@@ -6,7 +6,8 @@ plugins {
 }
 
 val runtimeZip = file("src/main/assets/rea-runtime.zip")
-val nodeRuntime = file("src/main/jniLibs/arm64-v8a/libnode.so")
+val prootRuntime = file("src/main/jniLibs/arm64-v8a/libproot.so")
+val prootLoader = file("src/main/jniLibs/arm64-v8a/libproot-loader.so")
 val runtimeSha256 = if (runtimeZip.isFile) {
     MessageDigest.getInstance("SHA-256")
         .digest(runtimeZip.readBytes())
@@ -22,9 +23,9 @@ android {
     defaultConfig {
         applicationId = "tools.rea.android"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        targetSdk = 28
+        versionCode = 2
+        versionName = "0.2.0"
         buildConfigField("String", "RUNTIME_SHA256", "\"$runtimeSha256\"")
         ndk {
             abiFilters += "arm64-v8a"
@@ -68,9 +69,9 @@ tasks.named("preBuild") {
                 "Missing ${runtimeZip.path}. Run `node android/scripts/prepare-runtime.mjs` from the repository root first.",
             )
         }
-        if (!nodeRuntime.isFile) {
+        if (!prootRuntime.isFile || !prootLoader.isFile) {
             throw GradleException(
-                "Missing ${nodeRuntime.path}. Run `node android/scripts/prepare-runtime.mjs` from the repository root first.",
+                "Missing PRoot runtime binaries. Run `node android/scripts/prepare-runtime.mjs` from the repository root first.",
             )
         }
     }
